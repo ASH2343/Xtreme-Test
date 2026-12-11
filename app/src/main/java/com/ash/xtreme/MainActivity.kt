@@ -81,8 +81,8 @@ private val Muted = Color(0xFF8995A5)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setSplashImmersiveMode(true)
-        setContent { AshXtremeApp(onSplashFinished = { setSplashImmersiveMode(false) }) }
+        // Diagnostic build: bypass the video splash and immersive mode to isolate startup crashes.
+        setContent { AshXtremeApp() }
     }
 
     @Suppress("DEPRECATION")
@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AshXtremeApp(onSplashFinished: () -> Unit = {}) {
     var page by rememberSaveable { mutableStateOf("Home") }
-    var showSplash by rememberSaveable { mutableStateOf(true) }
+    var showSplash by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = page != "Home") { page = if (page == "Bluetooth" || page == "Bike care" || page == "About") "More" else "Home" }
     MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Cyan, background = Bg, surface = Panel)) {
         Box(Modifier.fillMaxSize()) {
@@ -134,7 +134,7 @@ fun AshXtremeApp(onSplashFinished: () -> Unit = {}) {
                     "Bluetooth" -> BluetoothScreen(Modifier.padding(padding))
                     "More" -> MoreScreen(Modifier.padding(padding), onPage = { page = it })
                     "Bike care" -> BikeCareScreen(Modifier.padding(padding))
-                    else -> SimpleDetailScreen(Modifier.padding(padding), "ABOUT ASH'S XTREME", "Version 1.8 · Maintenance and fuel log", listOf("Bike: Hero Xtreme 125R · 2024 · Stallion Black", "GPS speed is estimated by your phone, not read from the cluster.", "No ride recording or trip history.", "No Ajjas integration."))
+                    else -> SimpleDetailScreen(Modifier.padding(padding), "ABOUT ASH'S XTREME", "Version 1.9 · Diagnostic build · Maintenance and fuel log", listOf("Bike: Hero Xtreme 125R · 2024 · Stallion Black", "GPS speed is estimated by your phone, not read from the cluster.", "No ride recording or trip history.", "No Ajjas integration."))
                 }
             }
             AnimatedVisibility(visible = showSplash, enter = EnterTransition.None, exit = fadeOut()) { SplashScreen(onFinished = { showSplash = false; onSplashFinished() }) }
@@ -634,7 +634,7 @@ fun BikeCareScreen(modifier: Modifier = Modifier) {
 @Composable
 fun MoreScreen(modifier: Modifier = Modifier, onPage: (String) -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("MORE", "Ash's Xtreme · Version 1.8")
+        ScreenTitle("MORE", "Ash's Xtreme · Version 1.9 (diagnostic)")
         ActionInfoCard("Bluetooth & cluster", "Scan and connect to your console", Icons.Filled.Bluetooth) { onPage("Bluetooth") }
         ActionInfoCard("Bike care checklist", "PUC, insurance and checklist", Icons.Filled.Favorite) { onPage("Bike care") }
         ActionInfoCard("About", "App details and data behaviour", Icons.Filled.Info) { onPage("About") }
