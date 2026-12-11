@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.AshsXtreme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#FF334F</item>
+        <item name="android:statusBarColor">#080B10</item>
+        <item name="android:navigationBarColor">#080B10</item>
+        <item name="android:windowBackground">#080B10</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <!-- Android 12+ system splash: plain dark background, no centered icon -->
+        <item name="android:windowSplashScreenBackground">#080B10</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+    </style>
+</resources>
