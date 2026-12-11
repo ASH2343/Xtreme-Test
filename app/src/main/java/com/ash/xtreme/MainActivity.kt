@@ -12,7 +12,6 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
@@ -21,9 +20,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.widget.Toast
-import android.widget.VideoView
-import android.view.View
-import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -55,6 +51,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.delay
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -81,32 +86,18 @@ private val Muted = Color(0xFF8995A5)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Diagnostic build: bypass the video splash and immersive mode to isolate startup crashes.
-        setContent { AshXtremeApp() }
+        setSplashImmersiveMode(true)
+        setContent { AshXtremeApp(onSplashFinished = { setSplashImmersiveMode(false) }) }
     }
 
-    @Suppress("DEPRECATION")
     private fun setSplashImmersiveMode(enabled: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.let { controller ->
-                if (enabled) {
-                    controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    controller.hide(WindowInsets.Type.systemBars())
-                } else {
-                    controller.show(WindowInsets.Type.systemBars())
-                }
-            }
+        WindowCompat.setDecorFitsSystemWindows(window, !enabled)
+        val controller: WindowInsetsControllerCompat = WindowCompat.getInsetsController(window, window.decorView)
+        if (enabled) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
-            window.decorView.systemUiVisibility = if (enabled) {
-                (View.SYSTEM_UI_FLAG_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
-            } else {
-                View.SYSTEM_UI_FLAG_VISIBLE
-            }
+            controller.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 }
@@ -114,7 +105,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AshXtremeApp(onSplashFinished: () -> Unit = {}) {
     var page by rememberSaveable { mutableStateOf("Home") }
-    var showSplash by rememberSaveable { mutableStateOf(false) }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
     BackHandler(enabled = page != "Home") { page = if (page == "Bluetooth" || page == "Bike care" || page == "About") "More" else "Home" }
     MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Cyan, background = Bg, surface = Panel)) {
         Box(Modifier.fillMaxSize()) {
@@ -134,10 +125,12 @@ fun AshXtremeApp(onSplashFinished: () -> Unit = {}) {
                     "Bluetooth" -> BluetoothScreen(Modifier.padding(padding))
                     "More" -> MoreScreen(Modifier.padding(padding), onPage = { page = it })
                     "Bike care" -> BikeCareScreen(Modifier.padding(padding))
-                    else -> SimpleDetailScreen(Modifier.padding(padding), "ABOUT ASH'S XTREME", "Version 1.9 · Diagnostic build · Maintenance and fuel log", listOf("Bike: Hero Xtreme 125R · 2024 · Stallion Black", "GPS speed is estimated by your phone, not read from the cluster.", "No ride recording or trip history.", "No Ajjas integration."))
+                    else -> SimpleDetailScreen(Modifier.padding(padding), "ABOUT ASH'S XTREME", "Version 2.0 · Cinematic startup · Maintenance and fuel log", listOf("Bike: Hero Xtreme 125R · 2024 · Stallion Black", "GPS speed is estimated by your phone, not read from the cluster.", "No ride recording or trip history.", "No Ajjas integration."))
                 }
             }
-            AnimatedVisibility(visible = showSplash, enter = EnterTransition.None, exit = fadeOut()) { SplashScreen(onFinished = { showSplash = false; onSplashFinished() }) }
+            AnimatedVisibility(visible = showSplash, enter = EnterTransition.None, exit = fadeOut()) {
+                SplashScreen(onFinished = { showSplash = false; onSplashFinished() })
+            }
         }
     }
 }
@@ -145,24 +138,56 @@ fun AshXtremeApp(onSplashFinished: () -> Unit = {}) {
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
     val context = LocalContext.current
+    val player = remember(context) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri("android.resource://${context.packageName}/${R.raw.xtreme_intro}"))
+            repeatMode = Player.REPEAT_MODE_OFF
+            volume = 1f
+            playWhenReady = true
+            prepare()
+        }
+    }
+    var completed by remember { mutableStateOf(false) }
+    val finishOnce: () -> Unit = {
+        if (!completed) {
+            completed = true
+            onFinished()
+        }
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) finishOnce()
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                finishOnce()
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    // Never leave the user on a black screen if media initialization stalls.
+    LaunchedEffect(player) {
+        delay(15_000)
+        if (!completed) finishOnce()
+    }
+
     AndroidView(
         modifier = Modifier.fillMaxSize().background(Color.Black),
         factory = { viewContext ->
-            VideoView(viewContext).apply {
-                setBackgroundColor(android.graphics.Color.BLACK)
-                setOnPreparedListener { player ->
-                    player.isLooping = false
-                    player.setVolume(1f, 1f)
-                    start()
-                }
-                setOnCompletionListener { onFinished() }
-                setOnErrorListener { _, _, _ ->
-                    onFinished()
-                    true
-                }
-                setVideoURI(Uri.parse("android.resource://${viewContext.packageName}/${R.raw.xtreme_intro}"))
+            PlayerView(viewContext).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                setShutterBackgroundColor(android.graphics.Color.BLACK)
+                this.player = player
             }
-        }
+        },
+        update = { it.player = player }
     )
 }
 
@@ -634,7 +659,7 @@ fun BikeCareScreen(modifier: Modifier = Modifier) {
 @Composable
 fun MoreScreen(modifier: Modifier = Modifier, onPage: (String) -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("MORE", "Ash's Xtreme · Version 1.9 (diagnostic)")
+        ScreenTitle("MORE", "Ash's Xtreme · Version 2.0")
         ActionInfoCard("Bluetooth & cluster", "Scan and connect to your console", Icons.Filled.Bluetooth) { onPage("Bluetooth") }
         ActionInfoCard("Bike care checklist", "PUC, insurance and checklist", Icons.Filled.Favorite) { onPage("Bike care") }
         ActionInfoCard("About", "App details and data behaviour", Icons.Filled.Info) { onPage("About") }
