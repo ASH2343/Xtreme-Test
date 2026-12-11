@@ -12,7 +12,7 @@ import androidx.core.app.NotificationCompat
 
 /**
  * Keeps the app alive in the background while the bike is connected, so the Bluetooth link
- * survives when you switch to Google Maps. Shows a small "connected" notification.
+ * survives while you move between app screens. Shows a small "connected" notification.
  */
 class BikeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null

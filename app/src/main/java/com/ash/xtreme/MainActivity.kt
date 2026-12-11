@@ -10,17 +10,20 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.widget.Toast
+import android.widget.VideoView
+import android.view.View
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -38,7 +41,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -52,9 +54,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -66,7 +68,9 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.YearMonth
 
 private val Bg = Color(0xFF080B10)
 private val Panel = Color(0xFF121923)
@@ -77,15 +81,40 @@ private val Muted = Color(0xFF8995A5)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { AshXtremeApp() }
+        setSplashImmersiveMode(true)
+        setContent { AshXtremeApp(onSplashFinished = { setSplashImmersiveMode(false) }) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun setSplashImmersiveMode(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                if (enabled) {
+                    controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(WindowInsets.Type.systemBars())
+                } else {
+                    controller.show(WindowInsets.Type.systemBars())
+                }
+            }
+        } else {
+            window.decorView.systemUiVisibility = if (enabled) {
+                (View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+            } else {
+                View.SYSTEM_UI_FLAG_VISIBLE
+            }
+        }
     }
 }
 
 @Composable
-fun AshXtremeApp() {
+fun AshXtremeApp(onSplashFinished: () -> Unit = {}) {
     var page by rememberSaveable { mutableStateOf("Home") }
     var showSplash by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(Unit) { if (showSplash) { delay(1200); showSplash = false } }
     BackHandler(enabled = page != "Home") { page = if (page == "Bluetooth" || page == "Bike care" || page == "About") "More" else "Home" }
     MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Cyan, background = Bg, surface = Panel)) {
         Box(Modifier.fillMaxSize()) {
@@ -103,27 +132,38 @@ fun AshXtremeApp() {
                     "Ride" -> RideScreen(Modifier.padding(padding))
                     "Garage" -> GarageScreen(Modifier.padding(padding))
                     "Bluetooth" -> BluetoothScreen(Modifier.padding(padding))
-                    "Navigation" -> NavigationScreen(Modifier.padding(padding))
                     "More" -> MoreScreen(Modifier.padding(padding), onPage = { page = it })
                     "Bike care" -> BikeCareScreen(Modifier.padding(padding))
-                    else -> SimpleDetailScreen(Modifier.padding(padding), "ABOUT ASH'S XTREME", "Version 1.5 · Functional alpha", listOf("Bike: Hero Xtreme 125R · 2024 · Stallion Black", "GPS speed is estimated by your phone, not read from the cluster.", "No ride recording or trip history.", "No Ajjas integration."))
+                    else -> SimpleDetailScreen(Modifier.padding(padding), "ABOUT ASH'S XTREME", "Version 1.8 · Maintenance and fuel log", listOf("Bike: Hero Xtreme 125R · 2024 · Stallion Black", "GPS speed is estimated by your phone, not read from the cluster.", "No ride recording or trip history.", "No Ajjas integration."))
                 }
             }
-            AnimatedVisibility(visible = showSplash, enter = EnterTransition.None, exit = fadeOut()) { SplashScreen() }
+            AnimatedVisibility(visible = showSplash, enter = EnterTransition.None, exit = fadeOut()) { SplashScreen(onFinished = { showSplash = false; onSplashFinished() }) }
         }
     }
 }
 
 @Composable
-fun SplashScreen() {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0D131B), Bg))), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(painter = painterResource(R.drawable.bike_hero), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp))
-            Spacer(Modifier.height(18.dp))
-            Text("ASH'S", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-            Text("XTREME", color = Red, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+fun SplashScreen(onFinished: () -> Unit) {
+    val context = LocalContext.current
+    AndroidView(
+        modifier = Modifier.fillMaxSize().background(Color.Black),
+        factory = { viewContext ->
+            VideoView(viewContext).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                setOnPreparedListener { player ->
+                    player.isLooping = false
+                    player.setVolume(1f, 1f)
+                    start()
+                }
+                setOnCompletionListener { onFinished() }
+                setOnErrorListener { _, _, _ ->
+                    onFinished()
+                    true
+                }
+                setVideoURI(Uri.parse("android.resource://${viewContext.packageName}/${R.raw.xtreme_intro}"))
+            }
         }
-    }
+    )
 }
 
 @Composable
@@ -149,7 +189,6 @@ fun HomeScreen(modifier: Modifier = Modifier, onPage: (String) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 FeatureTile("Maintenance", Icons.Filled.Build, Modifier.weight(1f)) { onPage("Garage") }
                 FeatureTile("Bike care", Icons.Filled.Favorite, Modifier.weight(1f)) { onPage("Bike care") }
-                FeatureTile("Navigation", Icons.Filled.Navigation, Modifier.weight(1f)) { onPage("Navigation") }
             }
         }
     }
@@ -164,7 +203,7 @@ fun BikeHeroCard() {
             Text("XTREME 125R", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
             Text("2024  /  STALLION BLACK", color = Color(0xFFD0D6DF), fontSize = 10.sp, letterSpacing = 1.sp)
         }
-        Text("ASH'S XTREME · V1.5  ·  Ride beyond limits.", color = Color(0xFFD1D8E2), fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 12.dp))
+        Text("ASH'S XTREME · V1.8  ·  Ride beyond limits.", color = Color(0xFFD1D8E2), fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 12.dp))
     }
 }
 
@@ -329,7 +368,7 @@ fun BluetoothScreen(modifier: Modifier = Modifier) {
                 if (showServices) items(BikeBle.services) { Text(it, color = Muted, fontSize = 10.sp) }
             }
         }
-        Text("This screen scans and connects, then lists advertised GATT services. The connection stays active while you use other screens and while Google Maps is open (a small notification shows while linked). It does not send commands or claim call/message/battery notification support until the console protocol is verified.", color = Muted, fontSize = 10.sp)
+        Text("This screen scans and connects, then lists advertised GATT services. The connection stays active while you use other screens (a small notification shows while linked). It does not send commands or claim call/message/battery notification support until the console protocol is verified.", color = Muted, fontSize = 10.sp)
     }
 }
 
@@ -357,62 +396,118 @@ fun GarageScreen(modifier: Modifier = Modifier) {
     var odo by remember { mutableStateOf(prefs.getString("odo", "") ?: "") }
     var oilNote by remember { mutableStateOf(prefs.getString("oil", "") ?: "") }
     var chainNote by remember { mutableStateOf(prefs.getString("chain", "") ?: "") }
+    var interval by remember { mutableStateOf(prefs.getInt("service_interval", 3000).toString()) }
+    var lastService by remember { mutableStateOf(prefs.getString("last_service_odo", "") ?: "") }
+    val fuelEntries = remember { mutableStateListOf<FuelEntry>().apply { addAll(loadFuelEntries(prefs.getString("fuel_entries", "[]") ?: "[]")) } }
+    val oilEntries = remember { mutableStateListOf<OilEntry>().apply { addAll(loadOilEntries(prefs.getString("oil_entries", "[]") ?: "[]")) } }
     var dialog by remember { mutableStateOf<String?>(null) }
+    var editFuel by remember { mutableStateOf<FuelEntry?>(null) }
+    var editOil by remember { mutableStateOf<OilEntry?>(null) }
     val puc = care.getLong("puc", NO_DATE)
     val insurance = care.getLong("insurance", NO_DATE)
+    val currentOdo = odo.toIntOrNull()
+    val dueAt = (lastService.toIntOrNull() ?: 0) + (interval.toIntOrNull() ?: 3000)
+    val remaining = if (lastService.isNotBlank() && currentOdo != null) dueAt - currentOdo else null
+    val thisMonth = YearMonth.now().toString()
+    val monthlyFuel = fuelEntries.filter { it.date.startsWith(thisMonth) }.sumOf { it.amount }
+
+    fun saveFuel() { prefs.edit().putString("fuel_entries", fuelEntriesToJson(fuelEntries)).apply() }
+    fun saveOil() { prefs.edit().putString("oil_entries", oilEntriesToJson(oilEntries)).apply() }
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenTitle("MY GARAGE", "Your bike · stored only on this phone") }
+        item { ScreenTitle("MY GARAGE", "Your bike · records stored on this phone") }
         item { InfoCard("Hero Xtreme 125R", "2024 · Stallion Black", Icons.Filled.TwoWheeler) }
         item { SectionLabel("MY BIKE") }
         item { ReminderCard("Registration number", regNo.ifBlank { "Not set" }, Icons.Filled.Badge) { dialog = "reg" } }
-        item { ReminderCard("Odometer", if (odo.isBlank()) "Not set · enter it yourself" else "$odo km", Icons.Filled.Speed) { dialog = "odo" } }
+        item { ReminderCard("Current odometer", if (odo.isBlank()) "Not set · enter it yourself" else "$odo km", Icons.Filled.Speed) { dialog = "odo" } }
+        item { SectionLabel("SERVICE SCHEDULE") }
+        item {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).border(1.dp, Color(0xFF263442), RoundedCornerShape(16.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("NEXT SERVICE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                Text(if (lastService.isBlank()) "Add your last service odometer to calculate the next due point" else "Due at ${"%,d".format(Locale.getDefault(), dueAt)} km", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(when { remaining == null -> "Current odometer and last service reading are needed"; remaining > 0 -> "$remaining km remaining"; remaining == 0 -> "Service due now"; else -> "${-remaining} km overdue" }, color = when { remaining == null -> Muted; remaining != null && remaining > 0 -> Cyan; else -> Red }, fontSize = 12.sp)
+                OutlinedTextField(value = interval, onValueChange = { interval = it.filter(Char::isDigit) }, label = { Text("Service interval (km)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = lastService, onValueChange = { lastService = it.filter(Char::isDigit) }, label = { Text("Last service at odometer (km)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                Button(onClick = { val i = interval.toIntOrNull(); if (i != null && i > 0) { prefs.edit().putInt("service_interval", i).putString("last_service_odo", lastService).apply() } }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("SAVE SERVICE SETTINGS") }
+                Text("Set the interval recommended for your bike and update the last-service reading after servicing. Readings are manual, not taken from the cluster.", color = Muted, fontSize = 9.sp)
+            }
+        }
+        item { SectionLabel("FUEL LOG") }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatPanel("THIS MONTH", "₹${"%.2f".format(Locale.getDefault(), monthlyFuel)}", Modifier.weight(1f))
+                StatPanel("FILL-UPS", fuelEntries.count { it.date.startsWith(thisMonth) }.toString(), Modifier.weight(1f))
+            }
+        }
+        item { Button(onClick = { editFuel = null; dialog = "fuel" }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Red)) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("ADD FUEL FILL-UP") } }
+        if (fuelEntries.isEmpty()) item { Text("No fuel entries yet. Add a fill-up to start tracking monthly fuel expense.", color = Muted, fontSize = 11.sp) }
+        items(fuelEntries.sortedByDescending { it.date }) { entry ->
+            RecordCard("Fuel · ${entry.date}", "${entry.litres} L  ·  ₹${"%.2f".format(Locale.getDefault(), entry.amount)}  ·  Odometer ${entry.odo} km", onEdit = { editFuel = entry; dialog = "fuel" }, onDelete = { fuelEntries.remove(entry); saveFuel() })
+        }
+        item { SectionLabel("ENGINE OIL HISTORY") }
+        item { Button(onClick = { editOil = null; dialog = "oil_history" }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263442))) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("ADD OIL CHANGE") } }
+        if (oilEntries.isEmpty()) item { Text("No oil changes recorded yet.", color = Muted, fontSize = 11.sp) }
+        items(oilEntries.sortedByDescending { it.date }) { entry ->
+            RecordCard("Oil change · ${entry.date}", "${entry.odo} km${if (entry.notes.isNotBlank()) " · ${entry.notes}" else ""}", onEdit = { editOil = entry; dialog = "oil_history" }, onDelete = { oilEntries.remove(entry); saveOil() })
+        }
         item { SectionLabel("DOCUMENTS") }
         item { InfoCard("PUC certificate", if (puc == NO_DATE) "Not set · add it in Bike care" else LocalDate.ofEpochDay(puc).format(dateFmt) + " · " + expiryText(puc), Icons.Filled.Eco) }
         item { InfoCard("Insurance", if (insurance == NO_DATE) "Not set · add it in Bike care" else LocalDate.ofEpochDay(insurance).format(dateFmt) + " · " + expiryText(insurance), Icons.Filled.VerifiedUser) }
         item { SectionLabel("SPECIFICATIONS") }
-        item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).border(1.dp, Color(0xFF263442), RoundedCornerShape(15.dp)).padding(horizontal = 15.dp, vertical = 9.dp)) {
-                bikeSpecs.forEach { (label, value) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-                        Text(label, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(0.42f))
-                        Text(value, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(0.58f))
-                    }
-                }
-            }
-        }
-        item { SectionLabel("REMINDERS") }
-        item { ReminderCard("Engine oil reminder", oilNote.ifBlank { "Not set" }) { dialog = "oil" } }
+        item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).border(1.dp, Color(0xFF263442), RoundedCornerShape(15.dp)).padding(horizontal = 15.dp, vertical = 9.dp)) { bikeSpecs.forEach { (label, value) -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) { Text(label, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(0.42f)); Text(value, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(0.58f)) } } } }
+        item { SectionLabel("OTHER REMINDERS") }
+        item { ReminderCard("Engine oil note", oilNote.ifBlank { "Not set" }) { dialog = "oil_note" } }
         item { ReminderCard("Chain care reminder", chainNote.ifBlank { "Not set" }) { dialog = "chain" } }
-        item { Text("Specifications are the manufacturer's claimed figures and may vary by variant. Odometer and reminders are entered by you, not read from the bike.", color = Muted, fontSize = 10.sp) }
+        item { Text("Fuel expense is calculated from saved fill-ups in the current calendar month. All odometer readings are entered manually.", color = Muted, fontSize = 10.sp) }
     }
 
-    dialog?.let { key ->
-        var value by remember(key) { mutableStateOf(when (key) { "oil" -> oilNote; "chain" -> chainNote; "reg" -> regNo; else -> odo }) }
-        val title = when (key) { "oil" -> "Engine oil reminder"; "chain" -> "Chain care reminder"; "reg" -> "Registration number"; else -> "Odometer (km)" }
-        AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text(title) },
-            text = {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = if (key == "odo") it.filter { c -> c.isDigit() } else it },
-                    label = { Text(if (key == "odo") "Kilometres" else "Value") },
-                    singleLine = true,
-                    keyboardOptions = if (key == "odo") KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val v = if (key == "reg") value.trim().uppercase() else value.trim()
-                    when (key) { "oil" -> oilNote = v; "chain" -> chainNote = v; "reg" -> regNo = v; else -> odo = v }
-                    prefs.edit().putString(key, v).apply()
-                    dialog = null
-                }) { Text("SAVE") }
-            },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("CANCEL") } }
-        )
+    when (dialog) {
+        "fuel" -> FuelEditorDialog(editFuel, onDismiss = { dialog = null }, onSave = { item ->
+            val duplicate = fuelEntries.any { it.id != item.id && it.date == item.date && it.odo == item.odo && it.amount == item.amount }
+            if (duplicate) Toast.makeText(context, "This fuel entry already exists.", Toast.LENGTH_SHORT).show() else {
+                if (editFuel != null) { val index = fuelEntries.indexOfFirst { it.id == editFuel!!.id }; if (index >= 0) fuelEntries[index] = item } else fuelEntries.add(item)
+                saveFuel(); dialog = null
+            }
+        })
+        "oil_history" -> OilEditorDialog(editOil, onDismiss = { dialog = null }, onSave = { item ->
+            val duplicate = oilEntries.any { it.id != item.id && it.date == item.date && it.odo == item.odo }
+            if (duplicate) Toast.makeText(context, "This oil change entry already exists.", Toast.LENGTH_SHORT).show() else {
+                if (editOil != null) { val index = oilEntries.indexOfFirst { it.id == editOil!!.id }; if (index >= 0) oilEntries[index] = item } else oilEntries.add(item)
+                saveOil(); dialog = null
+            }
+        })
+        "reg", "odo", "oil_note", "chain" -> {
+            val key = dialog!!
+            var value by remember(key) { mutableStateOf(when (key) { "oil_note" -> oilNote; "chain" -> chainNote; "reg" -> regNo; else -> odo }) }
+            val title = when (key) { "oil_note" -> "Engine oil note"; "chain" -> "Chain care reminder"; "reg" -> "Registration number"; else -> "Odometer (km)" }
+            AlertDialog(onDismissRequest = { dialog = null }, title = { Text(title) }, text = { OutlinedTextField(value = value, onValueChange = { value = if (key == "odo") it.filter(Char::isDigit) else it }, label = { Text(if (key == "odo") "Kilometres" else "Value") }, singleLine = true, keyboardOptions = if (key == "odo") KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default) }, confirmButton = { TextButton(onClick = { val v = if (key == "reg") value.trim().uppercase() else value.trim(); when (key) { "oil_note" -> oilNote = v; "chain" -> chainNote = v; "reg" -> regNo = v; else -> odo = v }; prefs.edit().putString(if (key == "oil_note") "oil" else key, v).apply(); dialog = null }) { Text("SAVE") } }, dismissButton = { TextButton(onClick = { dialog = null }) { Text("CANCEL") } })
+        }
     }
+}
+
+private data class FuelEntry(val id: String, val date: String, val litres: Double, val amount: Double, val odo: Int)
+private data class OilEntry(val id: String, val date: String, val odo: Int, val notes: String)
+private fun loadFuelEntries(raw: String): List<FuelEntry> = try { val a = JSONArray(raw); (0 until a.length()).map { val o = a.getJSONObject(it); FuelEntry(o.optString("id"), o.optString("date"), o.optDouble("litres"), o.optDouble("amount"), o.optInt("odo")) } } catch (_: Exception) { emptyList() }
+private fun loadOilEntries(raw: String): List<OilEntry> = try { val a = JSONArray(raw); (0 until a.length()).map { val o = a.getJSONObject(it); OilEntry(o.optString("id"), o.optString("date"), o.optInt("odo"), o.optString("notes")) } } catch (_: Exception) { emptyList() }
+private fun fuelEntriesToJson(items: List<FuelEntry>) = JSONArray().apply { items.forEach { put(JSONObject().put("id", it.id).put("date", it.date).put("litres", it.litres).put("amount", it.amount).put("odo", it.odo)) } }.toString()
+private fun oilEntriesToJson(items: List<OilEntry>) = JSONArray().apply { items.forEach { put(JSONObject().put("id", it.id).put("date", it.date).put("odo", it.odo).put("notes", it.notes)) } }.toString()
+
+@Composable
+private fun StatPanel(label: String, value: String, modifier: Modifier = Modifier) { Column(modifier.clip(RoundedCornerShape(14.dp)).background(Panel).border(1.dp, Color(0xFF263442), RoundedCornerShape(14.dp)).padding(13.dp)) { Text(label, color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold); Text(value, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) } }
+
+@Composable
+private fun RecordCard(title: String, subtitle: String, onEdit: () -> Unit, onDelete: () -> Unit) { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).border(1.dp, Color(0xFF263442), RoundedCornerShape(14.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold); Text(subtitle, color = Muted, fontSize = 10.sp) }; IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "Edit", tint = Cyan) }; IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "Delete", tint = Red) } } }
+
+@Composable
+private fun FuelEditorDialog(existing: FuelEntry?, onDismiss: () -> Unit, onSave: (FuelEntry) -> Unit) {
+    var date by remember(existing?.id) { mutableStateOf(existing?.date ?: LocalDate.now().toString()) }; var litres by remember(existing?.id) { mutableStateOf(existing?.litres?.toString() ?: "") }; var amount by remember(existing?.id) { mutableStateOf(existing?.amount?.toString() ?: "") }; var odo by remember(existing?.id) { mutableStateOf(existing?.odo?.toString() ?: "") }; var error by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (existing == null) "Add fuel fill-up" else "Edit fuel fill-up") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(date, { date = it }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true); OutlinedTextField(litres, { litres = it }, label = { Text("Fuel quantity (litres)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)); OutlinedTextField(amount, { amount = it }, label = { Text("Amount paid (₹)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)); OutlinedTextField(odo, { odo = it.filter(Char::isDigit) }, label = { Text("Odometer reading (km)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)); if (error.isNotBlank()) Text(error, color = Red, fontSize = 11.sp) } }, confirmButton = { TextButton(onClick = { val l = litres.toDoubleOrNull(); val a = amount.toDoubleOrNull(); val k = odo.toIntOrNull(); val d = try { LocalDate.parse(date); true } catch (_: Exception) { false }; if (!d || l == null || l <= 0 || a == null || a <= 0 || k == null || k < 0) error = "Enter a valid date, litres, amount and odometer." else onSave(FuelEntry(existing?.id ?: java.util.UUID.randomUUID().toString(), date, l, a, k)) }) { Text("SAVE") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } })
+}
+
+@Composable
+private fun OilEditorDialog(existing: OilEntry?, onDismiss: () -> Unit, onSave: (OilEntry) -> Unit) {
+    var date by remember(existing?.id) { mutableStateOf(existing?.date ?: LocalDate.now().toString()) }; var odo by remember(existing?.id) { mutableStateOf(existing?.odo?.toString() ?: "") }; var notes by remember(existing?.id) { mutableStateOf(existing?.notes ?: "") }; var error by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (existing == null) "Add oil change" else "Edit oil change") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(date, { date = it }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true); OutlinedTextField(odo, { odo = it.filter(Char::isDigit) }, label = { Text("Odometer reading (km)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)); OutlinedTextField(notes, { notes = it }, label = { Text("Notes (optional)") }); if (error.isNotBlank()) Text(error, color = Red, fontSize = 11.sp) } }, confirmButton = { TextButton(onClick = { val k = odo.toIntOrNull(); val d = try { LocalDate.parse(date); true } catch (_: Exception) { false }; if (!d || k == null || k < 0) error = "Enter a valid date and odometer reading." else onSave(OilEntry(existing?.id ?: java.util.UUID.randomUUID().toString(), date, k, notes.trim())) }) { Text("SAVE") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL") } })
 }
 
 @Composable
@@ -539,9 +634,8 @@ fun BikeCareScreen(modifier: Modifier = Modifier) {
 @Composable
 fun MoreScreen(modifier: Modifier = Modifier, onPage: (String) -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("MORE", "Ash's Xtreme · Version 1.5")
+        ScreenTitle("MORE", "Ash's Xtreme · Version 1.8")
         ActionInfoCard("Bluetooth & cluster", "Scan and connect to your console", Icons.Filled.Bluetooth) { onPage("Bluetooth") }
-        ActionInfoCard("Navigation", "Turn-by-turn directions for two-wheelers", Icons.Filled.Navigation) { onPage("Navigation") }
         ActionInfoCard("Bike care checklist", "PUC, insurance and checklist", Icons.Filled.Favorite) { onPage("Bike care") }
         ActionInfoCard("About", "App details and data behaviour", Icons.Filled.Info) { onPage("About") }
     }
@@ -574,106 +668,3 @@ fun ScreenTitle(title: String, subtitle: String) {
     Column { Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 1.3.sp); Text(subtitle, color = Muted, fontSize = 11.sp) }
 }
 
-private const val MAPS_PACKAGE = "com.google.android.apps.maps"
-
-/** Opens Google Maps in two-wheeler turn-by-turn mode. Falls back to the browser if Maps isn't installed. */
-private fun startNavigation(context: Context, destination: String, avoidTolls: Boolean, avoidHighways: Boolean): Boolean {
-    val dest = destination.trim()
-    if (dest.isEmpty()) return false
-    val avoid = buildString { if (avoidTolls) append('t'); if (avoidHighways) append('h') }
-    val q = Uri.encode(dest)
-    val navUri = Uri.parse("google.navigation:q=$q&mode=l" + (if (avoid.isNotEmpty()) "&avoid=$avoid" else ""))
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, navUri).setPackage(MAPS_PACKAGE))
-        return true
-    } catch (_: ActivityNotFoundException) { }
-    val webUri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$q&travelmode=two-wheeler&dir_action=navigate")
-    return try { context.startActivity(Intent(Intent.ACTION_VIEW, webUri)); true } catch (_: Exception) { false }
-}
-
-@Composable
-fun NavigationScreen(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("nav", Context.MODE_PRIVATE) }
-    var destination by rememberSaveable { mutableStateOf("") }
-    var avoidTolls by rememberSaveable { mutableStateOf(false) }
-    var avoidHighways by rememberSaveable { mutableStateOf(false) }
-    var home by remember { mutableStateOf(prefs.getString("home", "") ?: "") }
-    var work by remember { mutableStateOf(prefs.getString("work", "") ?: "") }
-    var recents by remember { mutableStateOf((prefs.getString("recents", "") ?: "").split("\n").filter { it.isNotBlank() }) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<String?>(null) }
-
-    fun go(place: String) {
-        val p = place.trim()
-        if (p.isEmpty()) { error = "Enter a destination first."; return }
-        if (startNavigation(context, p, avoidTolls, avoidHighways)) {
-            error = null
-            val updated = (listOf(p) + recents.filterNot { it.equals(p, ignoreCase = true) }).take(5)
-            recents = updated
-            prefs.edit().putString("recents", updated.joinToString("\n")).apply()
-        } else error = "Couldn't open a maps app. Install Google Maps and try again."
-    }
-
-    LazyColumn(modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenTitle("NAVIGATION", "Turn-by-turn in Google Maps · two-wheeler mode") }
-        item {
-            OutlinedTextField(
-                value = destination, onValueChange = { destination = it }, label = { Text("Where to?") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { go(destination) })
-            )
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = avoidTolls, onClick = { avoidTolls = !avoidTolls }, label = { Text("Avoid tolls") })
-                FilterChip(selected = avoidHighways, onClick = { avoidHighways = !avoidHighways }, label = { Text("Avoid highways") })
-            }
-        }
-        item {
-            Button(onClick = { go(destination) }, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Red)) {
-                Icon(Icons.Filled.Navigation, null); Spacer(Modifier.width(8.dp)); Text("START NAVIGATION")
-            }
-        }
-        error?.let { msg -> item { Text(msg, color = Red, fontSize = 11.sp) } }
-        item { Text("SAVED PLACES", color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 12.sp) }
-        item { PlaceRow("Home", home.ifBlank { "Tap to set your home address" }, Icons.Filled.Home, onClick = { if (home.isBlank()) editing = "home" else go(home) }, onEdit = { editing = "home" }) }
-        item { PlaceRow("Work", work.ifBlank { "Tap to set your work address" }, Icons.Filled.Work, onClick = { if (work.isBlank()) editing = "work" else go(work) }, onEdit = { editing = "work" }) }
-        if (recents.isNotEmpty()) {
-            item { Text("RECENT", color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, fontSize = 12.sp) }
-            items(recents) { place -> PlaceRow(place, "", Icons.Filled.History, onClick = { destination = place; go(place) }, onEdit = null) }
-        }
-        item { Text("Navigation opens in Google Maps using its two-wheeler mode. Saved places and recent destinations are stored only on this phone.", color = Muted, fontSize = 10.sp) }
-    }
-
-    editing?.let { key ->
-        var value by remember(key) { mutableStateOf(if (key == "home") home else work) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(if (key == "home") "Home address" else "Work address") },
-            text = { OutlinedTextField(value = value, onValueChange = { value = it }, label = { Text("Address or place name") }, singleLine = true) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val v = value.trim()
-                    if (key == "home") home = v else work = v
-                    prefs.edit().putString(key, v).apply()
-                    editing = null
-                }) { Text("SAVE") }
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("CANCEL") } }
-        )
-    }
-}
-
-@Composable
-fun PlaceRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit, onEdit: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).border(1.dp, Color(0xFF263442), RoundedCornerShape(15.dp)).clickable { onClick() }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Cyan); Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            if (subtitle.isNotBlank()) Text(subtitle, color = Muted, fontSize = 11.sp)
-        }
-        if (onEdit != null) IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "Edit", tint = Muted) }
-    }
-}

@@ -1,24 +1,28 @@
-# Ash's Xtreme — Android Alpha
+# Ash's Xtreme — Android companion app
 
-A native Android (Kotlin + Jetpack Compose) companion app concept for the 2024 Hero Xtreme 125R, Stallion Black.
+Native Kotlin + Jetpack Compose app for the 2024 Hero Xtreme 125R, Stallion Black.
 
-## Current scope
+## Features
 - Futuristic dark UI with neon red and cyan accents.
-- Home, Live Speed, Garage, Navigation, and More sections.
-- Turn-by-turn navigation: enter a destination (or tap Home/Work/recent) and the app opens Google Maps in two-wheeler mode, with avoid tolls/highways options.
-- Bike photo is bundled in the app at `app/src/main/res/drawable-nodpi/bike_hero.png` (no internet needed). To change it, replace that file with a transparent PNG using the same name.
-- Bike care: PUC and insurance expiry dates (with days-left colours) and a tickable checklist, saved on the phone.
-- Garage: bike details/specs, registration number, odometer (entered by you) and document status.
-- Startup: plain dark full-screen background, then a short in-app splash with the bike.
-- A small foreground service keeps the Bluetooth link alive while you use other apps; a notification shows while linked.
-- On-demand phone-GPS speed display while the Live Speed screen is open and Live GPS is enabled.
-- GPS permission request and signal accuracy status.
-- No ride recording, no trip history, no route/distance logging, and no Ajjas integration.
-- The Bluetooth connection to the bike stays active while you move between screens (it is held in `BikeBle.kt`, not in the screen).
-- Cluster connection screen is a UI placeholder for the confirmed notification/battery functions; actual Bluetooth protocol implementation and device testing remain future work.
+- Home, Live Speed, Garage and More sections.
+- Phone-GPS live speed display while the Live Speed screen is open; no ride recording or trip history.
+- Bluetooth scan/connect and advertised GATT service display; protocol functionality remains subject to verification.
+- Garage with manually entered odometer, configurable service interval and next-service estimate.
+- Editable oil-change history and fuel-fill history (date, litres, amount and manual odometer). Monthly fuel expense is calculated from saved fill-ups.
+- PUC, insurance expiry dates and bike-care checklist.
+- Records are stored locally on the phone. No Ajjas integration.
 
 ## Build
-Open this folder in Android Studio and allow Gradle sync. Build via **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
+Use Android Studio or the included GitHub Actions workflow (`Build Ash's Xtreme APK`).
 
 ## Notes
-GPS speed is a phone-GPS estimate, not the motorcycle's instrument-cluster speed. It may be unavailable or inaccurate while stationary, indoors, or with poor satellite reception. Location updates stop when Live GPS is switched off or the Live Speed screen leaves composition. No location data is persisted.
+GPS speed is a phone-GPS estimate, not motorcycle cluster speed. Odometer readings are manually entered and are not read from the cluster.
+
+
+## Version 1.8 startup intro
+
+- Plays the user-approved, Gemini-watermark-cropped 1080×1920 startup video full-screen with its original audio.
+- Hides Android system bars during playback, then restores them when the video finishes.
+- Uses the two user-supplied Hero Xtreme 125R product images; the motorcycle itself is not AI-redrawn.
+- Bundles the final video locally, so playback does not require internet access.
+- The intro ends automatically and returns to the existing Home screen. If video playback fails, the app continues into Home.

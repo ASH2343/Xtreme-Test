@@ -20,7 +20,7 @@ import androidx.core.content.ContextCompat
 
 /**
  * Holds the Bluetooth connection to the bike outside any screen, so it stays
- * connected while you move between Home, Ride, Garage, Navigation and More.
+ * connected while you move between Home, Ride, Garage and More.
  */
 object BikeBle {
     var status by mutableStateOf("Not connected")
