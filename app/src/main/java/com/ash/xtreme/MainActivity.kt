@@ -91,6 +91,10 @@ fun AshXtremeApp() {
 
 @Composable
 fun HomeScreen(modifier: Modifier = Modifier, onPage: (String) -> Unit) {
+
+    val context = LocalContext.current
+
+    
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -112,7 +116,7 @@ fun HomeScreen(modifier: Modifier = Modifier, onPage: (String) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 FeatureTile("Maintenance", Icons.Filled.Build, Modifier.weight(1f)) { onPage("Garage") }
                 FeatureTile("Bike care", Icons.Filled.Favorite, Modifier.weight(1f)) { onPage("Bike care") }
-                FeatureTile("Navigation", Icons.Filled.Navigation, Modifier.weight(1f)) { openMaps(LocalContext.current) }
+                FeatureTile("Navigation", Icons.Filled.Navigation, Modifier.weight(1f)) { openMaps(context) }
             }
         }
     }
