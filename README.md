@@ -4,7 +4,9 @@ A native Android (Kotlin + Jetpack Compose) companion app concept for the 2024 H
 
 ## Current scope
 - Futuristic dark UI with neon red and cyan accents.
-- Home, Live Speed, Garage, and More sections.
+- Home, Live Speed, Garage, Navigation, and More sections.
+- Turn-by-turn navigation: enter a destination (or tap Home/Work/recent) and the app opens Google Maps in two-wheeler mode, with avoid tolls/highways options.
+- Bike photo is bundled in the app at `app/src/main/res/drawable-nodpi/bike_hero.jpg` (no internet needed). Replace that file with your own photo (keep the same name).
 - On-demand phone-GPS speed display while the Live Speed screen is open and Live GPS is enabled.
 - GPS permission request and signal accuracy status.
 - No ride recording, no trip history, no route/distance logging, and no Ajjas integration.
