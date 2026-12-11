@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
@@ -230,14 +231,52 @@ fun BluetoothScreen(modifier: Modifier = Modifier) {
                     else { status = if (newState == BluetoothProfile.STATE_DISCONNECTED) "Disconnected" else "Connection state: $newState"; connectedName = null; services.clear(); if (gatt == g) gatt = null; g.close() }
                 }
             }
-            override fun onServicesDiscovered(g: BluetoothGatt, statusCode: Int) {
-                (context as? ComponentActivity)?.runOnUiThread {
-                    services.clear(); g.services.forEach { services.add(it.uuid.toString()) }
-                    status = if (statusCode == BluetoothGatt.GATT_SUCCESS) "Connected · ${services.size} services found" else "Connected · service discovery failed"
+            
+override fun onServicesDiscovered(g: BluetoothGatt, statusCode: Int) {
+    (context as? ComponentActivity)?.runOnUiThread {
+        services.clear()
+
+        if (statusCode == BluetoothGatt.GATT_SUCCESS) {
+            var characteristicCount = 0
+
+            g.services.forEach { service ->
+                services.add("SERVICE: ${service.uuid}")
+
+                service.characteristics.forEach { characteristic ->
+                    characteristicCount++
+
+                    val properties = characteristic.properties
+                    val supported = mutableListOf<String>()
+
+                    if (properties and BluetoothGattCharacteristic.PROPERTY_READ != 0)
+                        supported.add("READ")
+
+                    if (properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
+                        supported.add("WRITE")
+
+                    if (properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
+                        supported.add("WRITE WITHOUT RESPONSE")
+
+                    if (properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
+                        supported.add("NOTIFY")
+
+                    if (properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0)
+                        supported.add("INDICATE")
+
+                    services.add(
+                        "CHARACTERISTIC: ${characteristic.uuid} | " +
+                        (supported.joinToString(", ").ifEmpty { "NO SUPPORTED PROPERTIES" })
+                    )
                 }
             }
+
+            status = "Connected · ${g.services.size} services · $characteristicCount characteristics"
+        } else {
+            status = "Connected · service discovery failed (code $statusCode)"
         }
     }
+}
+
     val scanCallback = remember {
         object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
